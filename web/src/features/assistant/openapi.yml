@@ -1,0 +1,322 @@
+openapi: 3.0.3
+info:
+  title: Langfuse Assistant API
+  description: |
+    Internal REST API for the Assistant chat feature.
+    These endpoints use session-based authentication (NextAuth cookies), not the public API key auth used by `/api/public/*`.
+  version: 1.0.0
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+security:
+  - sessionCookie: []
+
+paths:
+  /api/conversations:
+    get:
+      summary: List conversations
+      description: Get all conversations for the authenticated user in a project.
+      operationId: listConversations
+      tags: [Conversations]
+      parameters:
+        - name: projectId
+          in: query
+          required: true
+          schema:
+            type: string
+          description: The project to list conversations for
+      responses:
+        "200":
+          description: List of conversations ordered by startedAt descending
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConversationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      summary: Create conversation
+      description: Create a new conversation in a project.
+      operationId: createConversation
+      tags: [Conversations]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId]
+              properties:
+                projectId:
+                  type: string
+                  description: The project to create the conversation in
+      responses:
+        "201":
+          description: Conversation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/conversations/{conversationId}:
+    get:
+      summary: Get conversation with messages
+      description: Get a conversation and all its messages ordered chronologically.
+      operationId: getConversation
+      tags: [Conversations]
+      parameters:
+        - $ref: "#/components/parameters/conversationId"
+        - name: projectId
+          in: query
+          required: true
+          schema:
+            type: string
+          description: The project the conversation belongs to
+      responses:
+        "200":
+          description: Conversation with messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationWithMessagesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    delete:
+      summary: Delete conversation
+      description: Delete a conversation and all its messages (cascade).
+      operationId: deleteConversation
+      tags: [Conversations]
+      parameters:
+        - $ref: "#/components/parameters/conversationId"
+        - name: projectId
+          in: query
+          required: true
+          schema:
+            type: string
+          description: The project the conversation belongs to
+      responses:
+        "204":
+          description: Conversation deleted
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/conversations/{conversationId}/messages:
+    post:
+      summary: Send message
+      description: |
+        Persists the user message, calls the LLM with conversation history
+        (last 50 messages for context), persists the assistant reply, and returns it.
+      operationId: sendMessage
+      tags: [Messages]
+      parameters:
+        - $ref: "#/components/parameters/conversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId, content]
+              properties:
+                projectId:
+                  type: string
+                  description: The project the conversation belongs to
+                content:
+                  type: string
+                  minLength: 1
+                  description: The user message content
+      responses:
+        "200":
+          description: The assistant's reply
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          description: LLM call or server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/conversations/{conversationId}/generate-title:
+    post:
+      summary: Generate title
+      description: |
+        Generate a conversation title using the LLM (max 6 words).
+        Falls back to truncating the message content (80 chars) if the LLM call fails.
+        Called asynchronously by the frontend after the first message.
+      operationId: generateTitle
+      tags: [Conversations]
+      parameters:
+        - $ref: "#/components/parameters/conversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projectId, content]
+              properties:
+                projectId:
+                  type: string
+                  description: The project the conversation belongs to
+                content:
+                  type: string
+                  description: The message content to generate a title from
+      responses:
+        "200":
+          description: Title generated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: next-auth.session-token
+      description: NextAuth.js session cookie. Obtained by logging in via the web UI.
+
+  parameters:
+    conversationId:
+      name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+      description: The unique id of a conversation
+
+  schemas:
+    ConversationResponse:
+      type: object
+      required: [id, title, startedAt, projectId, userId]
+      properties:
+        id:
+          type: string
+          description: The unique identifier of the conversation
+        title:
+          type: string
+          nullable: true
+          description: LLM-generated title (max 6 words). Null until first message.
+        startedAt:
+          type: string
+          format: date-time
+          description: ISO-8601 timestamp when the conversation was created
+        projectId:
+          type: string
+          description: The project this conversation belongs to
+        userId:
+          type: string
+          description: The user who owns the conversation
+
+    ConversationWithMessagesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ConversationResponse"
+        - type: object
+          required: [messages]
+          properties:
+            messages:
+              type: array
+              items:
+                $ref: "#/components/schemas/MessageResponse"
+              description: All messages in the conversation, ordered chronologically
+
+    MessageResponse:
+      type: object
+      required: [id, conversationId, sender, content, timestamp]
+      properties:
+        id:
+          type: string
+          description: The unique identifier of the message
+        conversationId:
+          type: string
+          description: The conversation this message belongs to
+        sender:
+          type: string
+          enum: [user, assistant]
+          description: Who sent the message
+        content:
+          type: string
+          description: The message text content
+        timestamp:
+          type: string
+          format: date-time
+          description: ISO-8601 timestamp when the message was created
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Error message
+
+  responses:
+    BadRequest:
+      description: Missing or invalid parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthenticated:
+      description: Not authenticated
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: No access to the project
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Conversation not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
