@@ -61,7 +61,8 @@ export function useEnvironmentFilter(
       // If environment doesn't exist in map, set default visibility
       // Environments prefixed with "langfuse-" are deselected by default
       if (updatedMap[env] === undefined) {
-        updatedMap[env] = !env.startsWith("langfuse-");
+        updatedMap[env] =
+          !env.startsWith("langfuse-") || env === "langfuse-assistant";
         hasChanges = true;
       }
     });

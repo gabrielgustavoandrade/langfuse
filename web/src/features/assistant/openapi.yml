@@ -1,0 +1,302 @@
+openapi: 3.0.3
+info:
+  title: Langfuse Assistant tRPC Procedure Reference
+  version: 2.0.0
+  description: |
+    Assistant no longer exposes dedicated REST routes under `/api/conversations/*`.
+    It uses tRPC procedures on `/api/trpc` with router key `assistant`.
+
+    This file documents procedure input/output contracts for internal reference.
+    Clients should use typed hooks from `@/src/utils/api` instead of raw HTTP calls.
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+tags:
+  - name: Assistant
+    description: Assistant conversation and message procedures
+
+paths:
+  /api/trpc/assistant.listConversations:
+    post:
+      summary: assistant.listConversations
+      tags: [Assistant]
+      description: List conversations for the current user in a project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListConversationsInput"
+      responses:
+        "200":
+          description: Conversation list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ConversationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/trpc/assistant.createConversation:
+    post:
+      summary: assistant.createConversation
+      tags: [Assistant]
+      description: Create a new conversation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateConversationInput"
+      responses:
+        "200":
+          description: Created conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/trpc/assistant.getConversation:
+    post:
+      summary: assistant.getConversation
+      tags: [Assistant]
+      description: Get conversation with messages ordered by timestamp ascending.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationInput"
+      responses:
+        "200":
+          description: Conversation with messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationWithMessagesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/trpc/assistant.deleteConversation:
+    post:
+      summary: assistant.deleteConversation
+      tags: [Assistant]
+      description: Delete a conversation and its messages.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationInput"
+      responses:
+        "200":
+          description: Success flag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/trpc/assistant.sendMessage:
+    post:
+      summary: assistant.sendMessage
+      tags: [Assistant]
+      description: Persist user message, call LLM with recent context, persist assistant reply.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageInput"
+      responses:
+        "200":
+          description: Assistant message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/trpc/assistant.generateTitle:
+    post:
+      summary: assistant.generateTitle
+      tags: [Assistant]
+      description: Generate a title from first message content (best effort).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateTitleInput"
+      responses:
+        "200":
+          description: Success flag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  schemas:
+    ListConversationsInput:
+      type: object
+      required: [projectId]
+      properties:
+        projectId:
+          type: string
+
+    CreateConversationInput:
+      type: object
+      required: [projectId]
+      properties:
+        projectId:
+          type: string
+
+    ConversationInput:
+      type: object
+      required: [projectId, conversationId]
+      properties:
+        projectId:
+          type: string
+        conversationId:
+          type: string
+
+    SendMessageInput:
+      type: object
+      required: [projectId, conversationId, content]
+      properties:
+        projectId:
+          type: string
+        conversationId:
+          type: string
+        content:
+          type: string
+          minLength: 1
+
+    GenerateTitleInput:
+      type: object
+      required: [projectId, conversationId, content]
+      properties:
+        projectId:
+          type: string
+        conversationId:
+          type: string
+        content:
+          type: string
+          minLength: 1
+
+    ConversationResponse:
+      type: object
+      required: [id, title, startedAt, projectId, userId]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+          nullable: true
+        startedAt:
+          type: string
+          format: date-time
+        projectId:
+          type: string
+        userId:
+          type: string
+
+    ConversationWithMessagesResponse:
+      allOf:
+        - $ref: "#/components/schemas/ConversationResponse"
+        - type: object
+          required: [messages]
+          properties:
+            messages:
+              type: array
+              items:
+                $ref: "#/components/schemas/MessageResponse"
+
+    MessageResponse:
+      type: object
+      required: [id, conversationId, sender, content, timestamp]
+      properties:
+        id:
+          type: string
+        conversationId:
+          type: string
+        sender:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+
+    OkResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    Unauthorized:
+      description: Not authenticated
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Missing project scope
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Conversation not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    InternalError:
+      description: Internal server/LLM error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
